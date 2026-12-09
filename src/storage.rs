@@ -66,7 +66,7 @@ impl Default for BrowserSettings {
             accent_color: "#22c55e".into(),
             adblock_enabled: true,
             show_bookmarks_bar: true,
-            sleep_minutes: 3,
+            sleep_minutes: 0,
             restore_session: true,
             homepage: "vn://newtab".into(),
             adblock_whitelist: Vec::new(),
@@ -130,6 +130,17 @@ pub struct SavedCredential {
     pub password: String,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ExtensionEntry {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub description: String,
+    pub path: String,
+    pub enabled: bool,
+    pub builtin: bool,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct BrowserData {
@@ -139,6 +150,7 @@ pub struct BrowserData {
     pub downloads: Vec<DownloadEntry>,
     pub last_session: Vec<SavedTab>,
     pub credentials: Vec<SavedCredential>,
+    pub extensions: Vec<ExtensionEntry>,
     pub total_ads_blocked: u64,
 }
 
@@ -175,6 +187,15 @@ impl BrowserData {
                 if parsed.bookmarks.is_empty() {
                     parsed.bookmarks = default_bookmarks();
                 }
+                if !parsed
+                    .extensions
+                    .iter()
+                    .any(|e| e.id == crate::extensions::BUILTIN_YT_EXT_ID)
+                {
+                    for def in crate::extensions::default_extensions() {
+                        parsed.extensions.insert(0, def);
+                    }
+                }
                 return parsed;
             }
         }
@@ -185,6 +206,7 @@ impl BrowserData {
             downloads: Vec::new(),
             last_session: Vec::new(),
             credentials: Vec::new(),
+            extensions: crate::extensions::default_extensions(),
             total_ads_blocked: 0,
         }
     }
@@ -263,6 +285,16 @@ pub fn resolve_address_input(input: &str, engine: &SearchEngine) -> String {
     let s = input.trim();
     if s.is_empty() {
         return "vn://newtab".into();
+    }
+    let low = s.to_ascii_lowercase();
+    let trimmed_slash = low.trim_end_matches('/');
+    if trimmed_slash == "chrome://extensions" || trimmed_slash == "vn://extensions" {
+        return "vn://extensions".into();
+    }
+    if let Some(rest) = trimmed_slash.strip_prefix("chrome://") {
+        if matches!(rest, "settings" | "history" | "downloads" | "bookmarks" | "passwords" | "newtab") {
+            return format!("vn://{}", rest);
+        }
     }
     if s.starts_with("http://")
         || s.starts_with("https://")

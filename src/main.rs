@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod adblock;
+mod extensions;
 mod storage;
 mod ui_html;
 mod updater;
@@ -12,7 +13,7 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 use storage::{
     downloads_dir, now_secs, profile_dir, resolve_address_input, Bookmark, BrowserData,
-    DownloadEntry, DownloadStatus, SavedTab, SearchEngine,
+    DownloadEntry, DownloadStatus, ExtensionEntry, SavedTab, SearchEngine,
 };
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
@@ -110,6 +111,10 @@ enum IpcMsg {
     OpenDownloadsDir,
     PrintPage,
     ToggleFullscreen,
+    VideoFullscreen { active: bool },
+    LoadExtension,
+    ToggleExtension { id: String },
+    DeleteExtension { id: String },
     NextTab,
     FocusOmnibox,
     Devtools,
@@ -164,6 +169,7 @@ struct UiState<'a> {
     history: &'a [storage::HistoryEntry],
     downloads: &'a [DownloadEntry],
     credentials: Vec<CredentialView>,
+    extensions: &'a [ExtensionEntry],
     app_version: &'static str,
     update_status: UpdateStatus,
     window_maximized: bool,
@@ -283,6 +289,12 @@ const TAB_SHORTCUTS_SCRIPT: &str = r#"
     else if (e.ctrlKey && e.key === 'Tab') { e.preventDefault(); send({ type: 'next_tab' }); }
   }, true);
   window.addEventListener('mousedown', () => { if (window.ipc) window.ipc.postMessage(JSON.stringify({ type: 'dismiss_popups' })); }, true);
+  const reportFs = () => {
+    const active = !!(document.fullscreenElement || document.webkitFullscreenElement);
+    if (window.ipc) window.ipc.postMessage(JSON.stringify({ type: 'video_fullscreen', active }));
+  };
+  document.addEventListener('fullscreenchange', reportFs, true);
+  document.addEventListener('webkitfullscreenchange', reportFs, true);
   document.addEventListener('submit', (e) => {
     const form = e.target;
     if (!form || !form.querySelector) return;
@@ -308,6 +320,7 @@ fn create_tab_webview(
     incog_ctx: &mut WebContext,
     proxy: EventLoopProxy<UserEvent>,
     shared_adblock: Arc<Mutex<(bool, Vec<String>)>>,
+    shared_ext: Arc<Mutex<(bool, String)>>,
 ) -> Option<WebView> {
     let target = if url.starts_with("vn://") {
         "about:blank"
@@ -329,17 +342,28 @@ fn create_tab_webview(
     let cur_url_nw = Arc::clone(&cur_url_nav);
 
     let ab_init_enabled = shared_adblock.lock().map(|g| g.0).unwrap_or(true);
+    let (yt_ext_enabled, user_ext_script) = shared_ext
+        .lock()
+        .map(|g| (g.0, g.1.clone()))
+        .unwrap_or((true, String::new()));
+    let yt_adskip_script = adblock::build_youtube_adskip_script(ab_init_enabled && yt_ext_enabled);
     let yt_state_script = format!(
         "(() => {{ const off = '{}'; const apply = () => {{ if (document.documentElement) {{ document.documentElement.setAttribute('data-yt-adblock-disabled', off); document.documentElement.setAttribute('data-yt-banners-disabled', off); }} }}; apply(); document.addEventListener('DOMContentLoaded', apply, {{ once: true }}); }})();",
-        if ab_init_enabled { "false" } else { "true" }
+        if ab_init_enabled && yt_ext_enabled { "false" } else { "true" }
     );
 
-    let builder = WebViewBuilder::new_with_web_context(ctx)
+    let mut builder = WebViewBuilder::new_with_web_context(ctx)
         .with_bounds(bounds)
         .with_visible(false)
         .with_incognito(incognito)
-        .with_initialization_script(&yt_state_script)
-        .with_initialization_script(adblock::YOUTUBE_AD_SKIPPER_SCRIPT)
+        .with_initialization_script(&yt_state_script);
+    if !yt_adskip_script.is_empty() {
+        builder = builder.with_initialization_script(&yt_adskip_script);
+    }
+    if !user_ext_script.is_empty() {
+        builder = builder.with_initialization_script(&user_ext_script);
+    }
+    let builder = builder
         .with_initialization_script(adblock::ADBLOCK_COSMETIC_SCRIPT)
         .with_initialization_script(TAB_SHORTCUTS_SCRIPT)
         .with_ipc_handler(move |req| {
@@ -508,6 +532,7 @@ fn push_state(
                 username: c.username.clone(),
             })
             .collect(),
+        extensions: &data.extensions,
         app_version: APP_VERSION,
         update_status,
         window_maximized: window.is_maximized(),
@@ -555,6 +580,7 @@ fn layout_views(
     suggest_count: usize,
     omnibox_box: (f64, f64),
     data: &BrowserData,
+    video_fullscreen: bool,
 ) {
     let scale = window.scale_factor();
     let phys = window.inner_size();
@@ -566,12 +592,22 @@ fn layout_views(
     let active_is_locked_incog = incognito_locked && active_tab.map(|t| t.incognito).unwrap_or(false);
     let active_has_error = active_tab.map(|t| t.error_msg).unwrap_or(false);
     let overlay_open = active_panel.is_some() || active_is_newtab || active_is_locked_incog || active_has_error;
-    let top_h = top_chrome_height(data, find_open, overlay_open, win_h);
+    let hide_chrome_for_fs = video_fullscreen && !overlay_open;
+    let top_h = if hide_chrome_for_fs {
+        0.0
+    } else {
+        top_chrome_height(data, find_open, overlay_open, win_h)
+    };
 
-    let _ = chrome.set_bounds(Rect {
-        position: LogicalPosition::new(0.0, 0.0).into(),
-        size: LogicalSize::new(win_w, top_h).into(),
-    });
+    if hide_chrome_for_fs {
+        let _ = chrome.set_visible(false);
+    } else {
+        let _ = chrome.set_visible(true);
+        let _ = chrome.set_bounds(Rect {
+            position: LogicalPosition::new(0.0, 0.0).into(),
+            size: LogicalSize::new(win_w, top_h).into(),
+        });
+    }
 
     let content_rect = Rect {
         position: LogicalPosition::new(0.0, top_h).into(),
@@ -874,6 +910,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         data.settings.adblock_enabled,
         data.settings.adblock_whitelist.clone(),
     )));
+    let yt_ext_enabled = data
+        .extensions
+        .iter()
+        .find(|e| e.id == extensions::BUILTIN_YT_EXT_ID)
+        .map(|e| e.enabled)
+        .unwrap_or(true);
+    let shared_ext = Arc::new(Mutex::new((
+        yt_ext_enabled,
+        extensions::build_user_extensions_script(&data.extensions),
+    )));
 
     let ipc_proxy = proxy.clone();
     let chrome = WebViewBuilder::new_with_web_context(&mut normal_ctx)
@@ -937,6 +983,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut pending_save_cred: Option<(String, String, String)> = None;
     let mut auth_pending = false;
     let mut window_shown = false;
+    let mut video_fullscreen = false;
 
     let initial_tabs: Vec<SavedTab> = if data.settings.restore_session && !data.last_session.is_empty() {
         data.last_session.clone()
@@ -968,6 +1015,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 &mut incog_ctx,
                 proxy.clone(),
                 Arc::clone(&shared_adblock),
+                Arc::clone(&shared_ext),
             )
         };
         tabs.push(TabState {
@@ -1053,7 +1101,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 event: WindowEvent::Resized(_),
                 ..
             } => {
-                layout_views(&window, &chrome, &popup, popup_hwnd, &mut tabs, active_tab_id, &active_panel, find_open, menu_open, &menu_mode, incognito_locked, cur_suggests.len(), omnibox_box, &data);
+                layout_views(&window, &chrome, &popup, popup_hwnd, &mut tabs, active_tab_id, &active_panel, find_open, menu_open, &menu_mode, incognito_locked, cur_suggests.len(), omnibox_box, &data, video_fullscreen);
                 push_state(&window, &chrome, &popup, &tabs, active_tab_id, &active_panel, find_open, menu_open, &menu_mode, &cur_suggests, sel_suggest_idx, incognito_locked, passwords_locked, &revealed_pw, &data, &update_state);
             }
             Event::UserEvent(ue) => {
@@ -1132,6 +1180,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             &mut incog_ctx,
                             proxy.clone(),
                             Arc::clone(&shared_adblock),
+                            Arc::clone(&shared_ext),
                         );
                         tabs.push(TabState {
                             id,
@@ -1196,7 +1245,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 json
                             ));
                         }
-                        layout_views(&window, &chrome, &popup, popup_hwnd, &mut tabs, active_tab_id, &active_panel, find_open, menu_open, &menu_mode, incognito_locked, cur_suggests.len(), omnibox_box, &data);
+                        layout_views(&window, &chrome, &popup, popup_hwnd, &mut tabs, active_tab_id, &active_panel, find_open, menu_open, &menu_mode, incognito_locked, cur_suggests.len(), omnibox_box, &data, video_fullscreen);
                         push_state(&window, &chrome, &popup, &tabs, active_tab_id, &active_panel, find_open, menu_open, &menu_mode, &cur_suggests, sel_suggest_idx, incognito_locked, passwords_locked, &revealed_pw, &data, &update_state);
                         return;
                     }
@@ -1248,7 +1297,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             IpcMsg::Ready => {
                                 if !window_shown {
                                     window_shown = true;
-                                    layout_views(&window, &chrome, &popup, popup_hwnd, &mut tabs, active_tab_id, &active_panel, find_open, menu_open, &menu_mode, incognito_locked, cur_suggests.len(), omnibox_box, &data);
+                                    layout_views(&window, &chrome, &popup, popup_hwnd, &mut tabs, active_tab_id, &active_panel, find_open, menu_open, &menu_mode, incognito_locked, cur_suggests.len(), omnibox_box, &data, video_fullscreen);
                                     push_state(&window, &chrome, &popup, &tabs, active_tab_id, &active_panel, find_open, menu_open, &menu_mode, &cur_suggests, sel_suggest_idx, incognito_locked, passwords_locked, &revealed_pw, &data, &update_state);
                                     window.set_visible(true);
                                 }
@@ -1353,6 +1402,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                             &mut incog_ctx,
                                             proxy.clone(),
                                             Arc::clone(&shared_adblock),
+                                            Arc::clone(&shared_ext),
                                         );
                                     }
                                 }
@@ -1367,7 +1417,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 if q.is_empty() {
                                     cur_suggests.clear();
                                     sel_suggest_idx = -1;
-                                    layout_views(&window, &chrome, &popup, popup_hwnd, &mut tabs, active_tab_id, &active_panel, find_open, menu_open, &menu_mode, incognito_locked, cur_suggests.len(), omnibox_box, &data);
+                                    layout_views(&window, &chrome, &popup, popup_hwnd, &mut tabs, active_tab_id, &active_panel, find_open, menu_open, &menu_mode, incognito_locked, cur_suggests.len(), omnibox_box, &data, video_fullscreen);
                                     return;
                                 }
                                 let ql = q.to_lowercase();
@@ -1488,6 +1538,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                             &mut incog_ctx,
                                             proxy.clone(),
                                             Arc::clone(&shared_adblock),
+                                            Arc::clone(&shared_ext),
                                         );
                                     }
                                 }
@@ -1553,6 +1604,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                             &mut incog_ctx,
                                             proxy.clone(),
                                             Arc::clone(&shared_adblock),
+                                            Arc::clone(&shared_ext),
                                         )
                                     };
                                     tabs.push(TabState {
@@ -1695,6 +1747,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                             &mut incog_ctx,
                                             proxy.clone(),
                                             Arc::clone(&shared_adblock),
+                                            Arc::clone(&shared_ext),
                                         );
                                     }
                                 }
@@ -1780,6 +1833,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                             "history" => "🕒 Lịch sử",
                                             "bookmarks" => "★ Dấu trang",
                                             "passwords" => "🔑 Mật khẩu",
+                                            "extensions" => "🧩 Tiện ích",
                                             "settings" => "⚙️ Cài đặt",
                                             _ => "VN Surf",
                                         }
@@ -1886,10 +1940,68 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 }
                             }
                             IpcMsg::ToggleFullscreen => {
-                                if window.fullscreen().is_some() {
+                                if window.fullscreen().is_some() || video_fullscreen {
+                                    video_fullscreen = false;
                                     window.set_fullscreen(None);
+                                    if let Some(wv) = tabs.iter().find(|t| t.id == active_tab_id).and_then(|t| t.webview.as_ref()) {
+                                        let _ = wv.evaluate_script("if(document.fullscreenElement)document.exitFullscreen();");
+                                    }
                                 } else {
                                     window.set_fullscreen(Some(Fullscreen::Borderless(None)));
+                                }
+                            }
+                            IpcMsg::VideoFullscreen { active } => {
+                                video_fullscreen = active;
+                                if active {
+                                    menu_open = false;
+                                    cur_suggests.clear();
+                                    window.set_fullscreen(Some(Fullscreen::Borderless(None)));
+                                } else {
+                                    window.set_fullscreen(None);
+                                }
+                            }
+                            IpcMsg::LoadExtension => {
+                                if let Some(folder) = extensions::pick_extension_folder() {
+                                    match extensions::load_unpacked_from_dir(std::path::Path::new(&folder)) {
+                                        Ok(entry) => {
+                                            let msg = format!("🧩 Đã thêm tiện ích: {} v{}", entry.name, entry.version);
+                                            data.extensions.retain(|e| e.path != entry.path);
+                                            data.extensions.push(entry);
+                                            data.save();
+                                            let yt_on = data.extensions.iter().find(|e| e.id == extensions::BUILTIN_YT_EXT_ID).map(|e| e.enabled).unwrap_or(true);
+                                            if let Ok(mut g) = shared_ext.lock() {
+                                                *g = (yt_on, extensions::build_user_extensions_script(&data.extensions));
+                                            }
+                                            let _ = chrome.evaluate_script(&format!(
+                                                "window.__vnToast && window.__vnToast({});",
+                                                serde_json::to_string(&msg).unwrap_or_default()
+                                            ));
+                                        }
+                                        Err(err) => {
+                                            let _ = chrome.evaluate_script(&format!(
+                                                "window.__vnToast && window.__vnToast({});",
+                                                serde_json::to_string(&format!("❌ {}", err)).unwrap_or_default()
+                                            ));
+                                        }
+                                    }
+                                }
+                            }
+                            IpcMsg::ToggleExtension { id } => {
+                                if let Some(ext) = data.extensions.iter_mut().find(|e| e.id == id) {
+                                    ext.enabled = !ext.enabled;
+                                    data.save();
+                                    let yt_on = data.extensions.iter().find(|e| e.id == extensions::BUILTIN_YT_EXT_ID).map(|e| e.enabled).unwrap_or(true);
+                                    if let Ok(mut g) = shared_ext.lock() {
+                                        *g = (yt_on, extensions::build_user_extensions_script(&data.extensions));
+                                    }
+                                }
+                            }
+                            IpcMsg::DeleteExtension { id } => {
+                                data.extensions.retain(|e| e.id != id || e.builtin);
+                                data.save();
+                                let yt_on = data.extensions.iter().find(|e| e.id == extensions::BUILTIN_YT_EXT_ID).map(|e| e.enabled).unwrap_or(true);
+                                if let Ok(mut g) = shared_ext.lock() {
+                                    *g = (yt_on, extensions::build_user_extensions_script(&data.extensions));
                                 }
                             }
                             IpcMsg::NextTab => {
@@ -2143,7 +2255,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         }
                     }
                 }
-                layout_views(&window, &chrome, &popup, popup_hwnd, &mut tabs, active_tab_id, &active_panel, find_open, menu_open, &menu_mode, incognito_locked, cur_suggests.len(), omnibox_box, &data);
+                layout_views(&window, &chrome, &popup, popup_hwnd, &mut tabs, active_tab_id, &active_panel, find_open, menu_open, &menu_mode, incognito_locked, cur_suggests.len(), omnibox_box, &data, video_fullscreen);
                 push_state(&window, &chrome, &popup, &tabs, active_tab_id, &active_panel, find_open, menu_open, &menu_mode, &cur_suggests, sel_suggest_idx, incognito_locked, passwords_locked, &revealed_pw, &data, &update_state);
             }
             _ => {}

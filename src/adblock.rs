@@ -142,7 +142,42 @@ pub fn is_blocked_url(url: &str, page_host: &str, enabled: bool, whitelist: &[St
         .any(|d| host == *d || host.ends_with(&format!(".{}", d)) || host.contains(d))
 }
 
-pub const YOUTUBE_AD_SKIPPER_SCRIPT: &str = include_str!("yt_ad_skipper.js");
+const YT_ADBLOCK_MAIN_JS: &str = include_str!("yt_adskip_speed/adblock-main.js");
+const YT_CONTENT_JS: &str = include_str!("yt_adskip_speed/content.js");
+const YT_CONTENT_CSS: &str = include_str!("yt_adskip_speed/content.css");
+
+pub fn build_youtube_adskip_script(enabled: bool) -> String {
+    if !enabled {
+        return String::new();
+    }
+    let css_json = serde_json::to_string(YT_CONTENT_CSS).unwrap_or_else(|_| "\"\"".to_string());
+    format!(
+        r#"(() => {{
+  const __h = (location && location.hostname ? location.hostname : '').toLowerCase();
+  if (__h !== 'youtube.com' && !__h.endsWith('.youtube.com')) return;
+  const __css = {css_json};
+  const __injectCss = () => {{
+    const root = document.head || document.documentElement;
+    if (!root || document.getElementById('vn-yt-adskip-css')) return;
+    const st = document.createElement('style');
+    st.id = 'vn-yt-adskip-css';
+    st.textContent = __css;
+    root.appendChild(st);
+  }};
+  if (document.documentElement) __injectCss();
+  else document.addEventListener('DOMContentLoaded', __injectCss, {{ once: true }});
+  try {{
+{main_js}
+  }} catch (e) {{ console.warn('[yt-adskip-main]', e); }}
+  try {{
+{content_js}
+  }} catch (e) {{ console.warn('[yt-adskip-content]', e); }}
+}})();"#,
+        css_json = css_json,
+        main_js = YT_ADBLOCK_MAIN_JS,
+        content_js = YT_CONTENT_JS
+    )
+}
 
 pub const ADBLOCK_COSMETIC_SCRIPT: &str = r#"
 (() => {

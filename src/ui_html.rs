@@ -1178,6 +1178,36 @@ window.__vnUpdateState = function(st) {
           </div>` : ''}
         </div>
       </div>`;
+  } else if (panelMode === 'extensions') {
+    const exts = st.extensions || [];
+    area.innerHTML = `
+      <div class="panel-header">
+        <h2>🧩 Tiện ích mở rộng (Extensions)</h2>
+        <div style="display:flex;gap:8px">
+          <button class="btn" onclick="send({type:'load_extension'})">➕ Tải tiện ích đã giải nén</button>
+          <button class="btn soft" onclick="send({type:'toggle_panel',panel:null})">Đóng</button>
+        </div>
+      </div>
+      <div class="card" style="font-size:12.5px;color:var(--muted);margin-bottom:12px">
+        Quản lý tiện ích mở rộng (<code>chrome://extensions/</code>). Hỗ trợ tải thư mục tiện ích Chrome đã giải nén (chứa <code>manifest.json</code> với <code>content_scripts</code>). Tải lại trang hoặc mở tab mới để áp dụng thay đổi.
+      </div>
+      ${exts.length ? exts.map(ext => `
+        <div class="card row" style="align-items:flex-start;gap:12px">
+          <div style="flex:1;min-width:0">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <b style="font-size:14.5px">${esc(ext.name)}</b>
+              <span style="font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(34,197,94,0.16);color:#4ade80;font-weight:600">v${esc(ext.version)}</span>
+              ${ext.builtin ? `<span style="font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(59,130,246,0.16);color:#60a5fa;font-weight:600">Tích hợp sẵn</span>` : ''}
+            </div>
+            <div style="font-size:12.5px;color:var(--muted);margin-top:4px">${esc(ext.description)}</div>
+            <div style="font-size:11.5px;color:var(--muted);margin-top:4px;opacity:0.8;word-break:break-all">📁 ${esc(ext.path)}</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-shrink:0">
+            <button class="btn ${ext.enabled ? '' : 'soft'}" data-id="${esc(ext.id)}" onclick="send({type:'toggle_extension',id:this.dataset.id})">${ext.enabled ? '✅ Đang bật' : 'Đã tắt'}</button>
+            ${ext.builtin ? '' : `<button class="btn danger" data-id="${esc(ext.id)}" onclick="send({type:'delete_extension',id:this.dataset.id})">Xoá</button>`}
+          </div>
+        </div>
+      `).join('') : '<div class="card" style="color:var(--muted)">Chưa có tiện ích nào.</div>'}`;
   } else if (showNewTab) {
     area.innerHTML = `
       <div class="newtab-hero">
@@ -1202,6 +1232,7 @@ window.__vnUpdateState = function(st) {
         <div class="nt-chips">
           <button class="nt-chip" onclick="send({type:'new_tab',incognito:true})">🕵️ Tab Ẩn danh</button>
           <button class="nt-chip" onclick="send({type:'toggle_panel',panel:'passwords'})">🔑 Mật khẩu</button>
+          <button class="nt-chip" onclick="send({type:'toggle_panel',panel:'extensions'})">🧩 Tiện ích</button>
           <button class="nt-chip" onclick="send({type:'toggle_panel',panel:'settings'})">⚙️ Cài đặt</button>
         </div>
         <div class="dial-grid">
@@ -1395,6 +1426,7 @@ window.__vnRenderPopup = function(p) {
         <div class="menu-item" onclick="send({type:'toggle_panel',panel:'downloads'})"><span>⬇ Tải xuống</span><span class="menu-k">Ctrl+J</span></div>
         <div class="menu-item" onclick="send({type:'toggle_panel',panel:'bookmarks'})"><span>★ Dấu trang</span><span class="menu-k">Ctrl+D</span></div>
         <div class="menu-item" onclick="send({type:'toggle_panel',panel:'passwords'})"><span>🔑 Mật khẩu đã lưu</span></div>
+        <div class="menu-item" onclick="send({type:'toggle_panel',panel:'extensions'})"><span>🧩 Tiện ích (Extensions)</span></div>
         <div class="menu-sep"></div>
         <div class="menu-item" style="cursor:default">
           <span>🔍 Thu phóng</span>

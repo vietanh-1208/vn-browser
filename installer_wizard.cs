@@ -11,8 +11,8 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("VN Surf Setup")]
 [assembly: AssemblyProduct("VN Surf")]
-[assembly: AssemblyVersion("1.2.2.0")]
-[assembly: AssemblyFileVersion("1.2.2.0")]
+[assembly: AssemblyVersion("1.2.3.0")]
+[assembly: AssemblyFileVersion("1.2.3.0")]
 
 namespace VNBrowserSetup
 {
@@ -44,7 +44,7 @@ namespace VNBrowserSetup
             using (var g = CreateGraphics()) { scale = g.DpiX / 96f; }
             Func<int, int> S = px => (int)Math.Round(px * scale);
 
-            Text = "Cài đặt VN Surf v1.2.2";
+            Text = "Cài đặt VN Surf v1.2.3";
             ClientSize = new Size(S(600), S(360));
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.None;
@@ -97,7 +97,7 @@ namespace VNBrowserSetup
 
             var hdrTitle = new Label
             {
-                Text = "VN Surf Launcher Setup  •  v1.2.2",
+                Text = "VN Surf Launcher Setup  •  v1.2.3",
                 Font = new Font("Segoe UI", 10f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(226, 232, 240),
                 Location = new Point(S(48), S(12)),
@@ -324,6 +324,17 @@ namespace VNBrowserSetup
             {
                 res.CopyTo(fs);
             }
+            string dllPath = Path.Combine(targetDir, "WebView2Loader.dll");
+            using (var resDll = Assembly.GetExecutingAssembly().GetManifestResourceStream("WebView2Loader.dll"))
+            {
+                if (resDll != null)
+                {
+                    using (var fsDll = new FileStream(dllPath, FileMode.Create, FileAccess.Write))
+                    {
+                        resDll.CopyTo(fsDll);
+                    }
+                }
+            }
 
             string startMenu = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.StartMenu),
@@ -366,7 +377,7 @@ namespace VNBrowserSetup
                     {
                         k.SetValue("DisplayName", "VN Surf");
                         k.SetValue("DisplayIcon", exePath + ",0");
-                        k.SetValue("DisplayVersion", "1.2.2");
+                        k.SetValue("DisplayVersion", "1.2.3");
                         k.SetValue("InstallLocation", targetDir);
                     }
                 }

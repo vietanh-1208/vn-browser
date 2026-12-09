@@ -1,0 +1,223 @@
+/* =========================================================
+   1. ẨN QUẢNG CÁO TĨNH / BANNER / FEED / SIDEBAR (khi bật)
+   ========================================================= */
+html.yt-adskip-enabled ytd-ad-slot-renderer,
+html.yt-adskip-enabled ytd-banner-promo-renderer,
+html.yt-adskip-enabled ytd-banner-promo-renderer-background,
+html.yt-adskip-enabled ytd-display-ad-renderer,
+html.yt-adskip-enabled ytd-promoted-sparkles-web-renderer,
+html.yt-adskip-enabled ytd-promoted-sparkles-text-search-renderer,
+html.yt-adskip-enabled ytd-promoted-video-renderer,
+html.yt-adskip-enabled ytd-compact-promoted-video-renderer,
+html.yt-adskip-enabled ytd-action-companion-ad-renderer,
+html.yt-adskip-enabled ytd-in-feed-ad-layout-renderer,
+html.yt-adskip-enabled ytd-rich-item-renderer:has(ytd-ad-slot-renderer),
+html.yt-adskip-enabled ytd-statement-banner-renderer,
+html.yt-adskip-enabled ytd-primetime-promo-renderer,
+html.yt-adskip-enabled ytd-mealbar-promo-renderer,
+html.yt-adskip-enabled ytd-merch-shelf-renderer,
+html.yt-adskip-enabled #player-ads,
+html.yt-adskip-enabled #masthead-ad,
+html.yt-adskip-enabled #offer-module,
+html.yt-adskip-enabled .ytd-companion-slot-renderer,
+html.yt-adskip-enabled .ytp-ad-overlay-container,
+html.yt-adskip-enabled .ytp-ad-text-overlay,
+html.yt-adskip-enabled .ytp-ad-message-container,
+html.yt-adskip-enabled .ytp-ad-image-overlay,
+html.yt-adskip-enabled .ytp-ad-progress-list,
+html.yt-adskip-enabled .ytp-featured-product,
+html.yt-adskip-enabled .ytp-suggested-action {
+  display: none !important;
+}
+
+/* Làm mờ video quảng cáo trong lúc tua siêu nhanh để đỡ chói mắt */
+html.yt-adskip-enabled .html5-video-player.ad-showing video,
+html.yt-adskip-enabled .html5-video-player.ad-interrupting video {
+  opacity: 0.05 !important;
+}
+
+/* =========================================================
+   2. THANH CHỈNH TỐC ĐỘ Ở GÓC TRÊN BÊN PHẢI VIDEO
+   ========================================================= */
+#yt-speed-bar {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  z-index: 65;
+
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+
+  background: rgba(15, 15, 15, 0.72);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+
+  color: #ffffff;
+  font-family: "Roboto", "YouTube Sans", Arial, sans-serif;
+  font-size: 12px;
+  line-height: 1;
+  user-select: none;
+  -webkit-user-select: none;
+
+  /* Hiệu ứng hiện khớp với thanh điều khiển YouTube */
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+  transition: opacity 0.25s cubic-bezier(0, 0, 0.2, 1),
+              transform 0.25s cubic-bezier(0, 0, 0.2, 1),
+              background 0.15s ease;
+}
+
+#yt-speed-bar:hover {
+  background: rgba(18, 18, 18, 0.88);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+/* ĐỒNG BỘ ẨN / HIỆN CÙNG THANH THỜI GIAN YOUTUBE (.ytp-chrome-bottom) */
+.html5-video-player.ytp-autohide #yt-speed-bar,
+.html5-video-player.ytp-hide-controls #yt-speed-bar,
+.html5-video-player.ytp-autohide-active #yt-speed-bar,
+.html5-video-player.ad-showing #yt-speed-bar,
+.html5-video-player.ad-interrupting #yt-speed-bar,
+.html5-video-player.ytp-player-minimized #yt-speed-bar {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transform: translateY(-4px);
+  transition: opacity 0.1s cubic-bezier(0.4, 0, 1, 1),
+              transform 0.1s cubic-bezier(0.4, 0, 1, 1);
+}
+
+/* Khi người dùng tắt thanh tốc độ trong popup */
+html.yt-speedbar-hidden #yt-speed-bar {
+  display: none !important;
+}
+
+/* Khi toàn màn hình (fullscreen) tăng nhẹ khoảng cách mép */
+.html5-video-player.ytp-fullscreen #yt-speed-bar {
+  top: 18px;
+  right: 22px;
+  padding: 6px 12px;
+}
+
+/* Các nút bấm trên thanh tốc độ */
+#yt-speed-bar .ytsb-btn {
+  appearance: none;
+  border: none;
+  background: rgba(255, 255, 255, 0.1);
+  color: #f1f1f1;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  height: 24px;
+  min-width: 24px;
+  padding: 0 7px;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.1s ease;
+}
+
+#yt-speed-bar .ytsb-btn:hover {
+  background: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+}
+
+#yt-speed-bar .ytsb-btn:active {
+  transform: scale(0.93);
+}
+
+#yt-speed-bar .ytsb-step {
+  width: 24px;
+  padding: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* Hiển thị tốc độ hiện tại (bấm vào để reset 1x) */
+#yt-speed-bar .ytsb-value {
+  appearance: none;
+  border: none;
+  background: rgba(255, 0, 51, 0.88);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  height: 24px;
+  min-width: 44px;
+  padding: 0 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  letter-spacing: 0.2px;
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+
+#yt-speed-bar .ytsb-value:hover {
+  background: #ff0033;
+}
+
+#yt-speed-bar .ytsb-value:active {
+  transform: scale(0.95);
+}
+
+/* Thanh kéo (range slider) */
+#yt-speed-bar .ytsb-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 78px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.28);
+  outline: none;
+  cursor: pointer;
+  margin: 0 2px;
+}
+
+#yt-speed-bar .ytsb-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ff0033;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+#yt-speed-bar .ytsb-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.2);
+}
+
+/* Đường ngăn cách nhỏ */
+#yt-speed-bar .ytsb-divider {
+  width: 1px;
+  height: 16px;
+  background: rgba(255, 255, 255, 0.18);
+  margin: 0 1px;
+}
+
+/* Nút preset tốc độ nhanh */
+#yt-speed-bar .ytsb-preset.active {
+  background: #ffffff;
+  color: #0f0f0f;
+  font-weight: 700;
+}
+
+/* Responsive cho player nhỏ */
+@media (max-width: 680px) {
+  #yt-speed-bar .ytsb-preset,
+  #yt-speed-bar .ytsb-divider {
+    display: none;
+  }
+}
